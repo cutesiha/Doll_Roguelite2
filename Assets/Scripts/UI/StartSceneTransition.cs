@@ -86,7 +86,7 @@ public class StartSceneTransition : MonoBehaviour
         SetFadeAlpha(1f);
         SoundManager.RequestBgmFadeInOnNextSceneLoad(nextSceneBgmFadeInDuration);
         GameSaveSystem.StartNewRun();
-        // 시작 버튼은 항상 처음부터: 튜토리얼 완료 기록과 무관하게 지정한 씬(튜토리얼)으로 간다.
+        // 새 게임은 완료 이력과 관계없이 프롤로그가 있는 튜토리얼 씬부터 시작한다.
         SceneManager.LoadScene(targetSceneName);
     }
 

@@ -32,6 +32,7 @@ public class InventoryUI : MonoBehaviour
     readonly Color[] _storageEmptyColor = new Color[InventoryManager.StorageSlotCount];
     readonly Sprite[] _storageEmptySprite = new Sprite[InventoryManager.StorageSlotCount];
     readonly string[] _storageEmptyName = new string[InventoryManager.StorageSlotCount];
+    readonly bool[] _storageEmptyCaptured = new bool[InventoryManager.StorageSlotCount];
     // A안: Q 보석 칸의 프리팹 배경(스프라이트/색)을 기억해 비었을 때 되돌린다.
     Sprite _qGemBaseSprite;
     Color _qGemBaseColor = Color.white;
@@ -733,10 +734,11 @@ void Start()
             image = slot.AddComponent<Image>();
         // A안: 이미지가 코드로 새로 붙었을 때만 CEmpty 기본색을 쓰고,
         // 프리팹에서 손으로 지정한 슬롯 배경색/모양은 그대로 보존한다.
-        if (index >= 0 && index < _storageEmptyColor.Length)
+        if (index >= 0 && index < _storageEmptyColor.Length && !_storageEmptyCaptured[index])
         {
             _storageEmptyColor[index] = createdImage ? CEmpty : image.color;
             _storageEmptySprite[index] = image.sprite;
+            _storageEmptyCaptured[index] = true;
         }
         image.color = createdImage ? CEmpty : image.color;
         image.raycastTarget = true;
@@ -1568,24 +1570,19 @@ void NormalizeCanvasTransform()
         }
 
         // ─ InventoryManager BodyPart 슬롯 ─
-        // task4: 슬롯 5-9 가 비었을 때에도 슬롯 1과 동일한 빈 슬롯 이미지/색을 보여주기 위해
-        // 슬롯 0에서 캡처한 기준 값을 모든 빈 슬롯에 강제로 다시 적용한다.
-        Color baselineEmptyColor = _storageEmptyColor != null && _storageEmptyColor.Length > 0
-            ? _storageEmptyColor[0]
-            : CEmpty;
-        Sprite baselineEmptySprite = _storageEmptySprite != null && _storageEmptySprite.Length > 0
-            ? _storageEmptySprite[0]
-            : null;
+        // 각 슬롯이 프리팹에서 가진 빈 슬롯 PNG/색상을 그대로 복원한다.
         for (int i = 0; i < storageCount; i++)
         {
             var p = inv.storage[i];
             // task4: 배경 Image는 빈/찬 색상만; 실제 스프라이트는 ItemIcon 자식에 표시
             if (_storageImg[i] != null)
             {
-                _storageImg[i].color = p != null ? new Color(0.12f, 0.09f, 0.06f, 0.35f) : baselineEmptyColor;
-                // 빈 상태에서는 슬롯 배경 sprite도 기준값으로 되돌려 슬롯 간 시각적 편차를 없앤다.
-                if (p == null && baselineEmptySprite != null)
-                    _storageImg[i].sprite = baselineEmptySprite;
+                _storageImg[i].color = p != null
+                    ? new Color(0.12f, 0.09f, 0.06f, 0.35f)
+                    : _storageEmptyColor[i];
+                // 빈 상태에서는 최초에 캡처한 이 슬롯 고유의 배경 sprite로 되돌린다.
+                if (p == null)
+                    _storageImg[i].sprite = _storageEmptySprite[i];
                 ApplyAlphaHitTest(_storageImg[i], 0f);
             }
 

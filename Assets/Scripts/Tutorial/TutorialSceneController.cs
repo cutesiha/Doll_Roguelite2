@@ -141,14 +141,23 @@ public class TutorialSceneController : MonoBehaviour
 
         HideAllPrompts();
         step = TutorialStep.Done;
+        bool skipGameplayTutorial = GameSaveSystem.HasCompletedTutorial();
 
         TutorialOpeningCutscene openingCutscene = GetComponent<TutorialOpeningCutscene>();
         if (openingCutscene != null && openingCutscene.HasAllPages)
         {
             SetGameplayInputEnabled(false);
-            yield return openingCutscene.Play(roomSceneName);
-            SetGameplayInputEnabled(true);
+            yield return openingCutscene.Play(roomSceneName, skipGameplayTutorial);
         }
+
+        // 두 번째 새 게임부터도 프롤로그는 재생하고 조작 튜토리얼만 건너뛴다.
+        if (skipGameplayTutorial)
+        {
+            EnterRoomAfterPrologue();
+            yield break;
+        }
+
+        SetGameplayInputEnabled(true);
 
         ShowOnly(movePrompt);
         step = TutorialStep.Move;
@@ -561,8 +570,6 @@ public class TutorialSceneController : MonoBehaviour
         HideGameplaySkipUI();
         Time.timeScale = 1f;
 
-        GameSaveSystem.MarkTutorialDone();
-
         if (runHud != null)
             Destroy(runHud.gameObject);
 
@@ -580,6 +587,35 @@ public class TutorialSceneController : MonoBehaviour
             yield return null;
         }
 
+        GameSaveSystem.MarkTutorialDone();
+        SceneManager.LoadScene(roomSceneName);
+    }
+
+    void EnterRoomAfterPrologue()
+    {
+        if (exitingToRoom)
+            return;
+
+        exitingToRoom = true;
+        step = TutorialStep.Done;
+        HideAllPrompts();
+        SetArrowVisible(false);
+        HideGameplaySkipUI();
+        Time.timeScale = 1f;
+
+        if (runHud != null)
+            Destroy(runHud.gameObject);
+
+        RunHudUI.ShowControlHintsOnNextRoom = false;
+
+        // 프롤로그의 검은 화면을 기존 튜토리얼 배경이 비집고 나오지 않도록 이어받는다.
+        if (fadeImage != null)
+        {
+            fadeImage.transform.SetAsLastSibling();
+            SetImageAlpha(fadeImage, 1f);
+        }
+
+        GameSaveSystem.MarkTutorialDone();
         SceneManager.LoadScene(roomSceneName);
     }
 
@@ -1132,7 +1168,6 @@ public class TutorialSceneController : MonoBehaviour
         {
             SoundManager.PlayClick(0f);
             gameplaySkipConfirmRoot.SetActive(false);
-            GameSaveSystem.MarkTutorialDone();
             StartCoroutine(ExitToRoomRoutine());
         });
 

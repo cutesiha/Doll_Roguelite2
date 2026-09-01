@@ -5,8 +5,12 @@ using UnityEngine.SceneManagement;
 public static class GameSaveSystem
 {
     const int SlotCount = 4;
+    const int SuspendSlotIndex = 0;
     const string KeyPrefix = "DollRoguelite.SaveSlot.";
     const string TutorialDoneKey = "DollRoguelite.TutorialDone";
+
+    static bool hasUsedSuspendSaveThisRun;
+    static string pendingSuspendLoadScene;
 
     public static void MarkTutorialDone()
     {
@@ -31,10 +35,11 @@ public static class GameSaveSystem
     [Serializable]
     public class SaveData
     {
-        public int version = 1;
+        public int version = 2;
         public string saveName;
         public string savedAt;
         public string sceneName;
+        public bool hasUsedSuspendSaveThisRun;
         public InventorySaveData inventory;
         public MapRunState.SaveData map;
     }
@@ -57,6 +62,20 @@ public static class GameSaveSystem
     }
 
     public static int MaxSlots => SlotCount;
+    public static bool HasUsedSuspendSaveThisRun => hasUsedSuspendSaveThisRun;
+    public static bool CanUseSuspendSaveThisRun => !hasUsedSuspendSaveThisRun;
+    public static bool HasSuspendSave => HasSave(SuspendSlotIndex);
+
+    public static SlotInfo GetSuspendInfo()
+    {
+        return GetSlotInfo(SuspendSlotIndex);
+    }
+
+    public static void DeleteSuspendSave()
+    {
+        PlayerPrefs.DeleteKey(Key(SuspendSlotIndex));
+        PlayerPrefs.Save();
+    }
 
     public static string SlotName(int slotIndex)
     {
@@ -92,6 +111,7 @@ public static class GameSaveSystem
             saveName = SlotName(slotIndex),
             savedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
             sceneName = SceneManager.GetActiveScene().name,
+            hasUsedSuspendSaveThisRun = hasUsedSuspendSaveThisRun,
             inventory = CaptureInventory(),
             map = MapRunState.Capture()
         };
@@ -99,6 +119,39 @@ public static class GameSaveSystem
         PlayerPrefs.SetString(Key(slotIndex), JsonUtility.ToJson(data));
         PlayerPrefs.Save();
         return GetSlotInfo(slotIndex);
+    }
+
+    public static bool SaveSuspend()
+    {
+        if (hasUsedSuspendSaveThisRun)
+            return false;
+
+        SaveData data = new SaveData
+        {
+            saveName = "Suspend Save",
+            savedAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"),
+            sceneName = SceneManager.GetActiveScene().name,
+            hasUsedSuspendSaveThisRun = true,
+            inventory = CaptureInventory(),
+            map = MapRunState.Capture()
+        };
+
+        try
+        {
+            PlayerPrefs.SetString(Key(SuspendSlotIndex), JsonUtility.ToJson(data));
+            PlayerPrefs.Save();
+
+            if (!TryRead(SuspendSlotIndex, out SaveData saved) || !saved.hasUsedSuspendSaveThisRun)
+                return false;
+
+            hasUsedSuspendSaveThisRun = true;
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+            return false;
+        }
     }
 
     public static bool LoadSlotAndEnter(int slotIndex)
@@ -114,9 +167,44 @@ public static class GameSaveSystem
         return true;
     }
 
+    public static bool LoadSuspendAndEnter()
+    {
+        if (!TryRead(SuspendSlotIndex, out SaveData data))
+            return false;
+
+        bool previousUsedState = hasUsedSuspendSaveThisRun;
+        hasUsedSuspendSaveThisRun = true;
+
+        try
+        {
+            if (!Apply(data))
+            {
+                hasUsedSuspendSaveThisRun = previousUsedState;
+                return false;
+            }
+
+            Time.timeScale = 1f;
+            pendingSuspendLoadScene = string.IsNullOrEmpty(data.sceneName) ? "RoomScene" : data.sceneName;
+            SceneManager.sceneLoaded -= OnSuspendSceneLoaded;
+            SceneManager.sceneLoaded += OnSuspendSceneLoaded;
+            SceneManager.LoadScene(pendingSuspendLoadScene);
+            return true;
+        }
+        catch (Exception exception)
+        {
+            SceneManager.sceneLoaded -= OnSuspendSceneLoaded;
+            pendingSuspendLoadScene = null;
+            hasUsedSuspendSaveThisRun = previousUsedState;
+            Debug.LogException(exception);
+            return false;
+        }
+    }
+
     public static void StartNewRun()
     {
         Time.timeScale = 1f;
+        DeleteSuspendSave();
+        hasUsedSuspendSaveThisRun = false;
         MapRunState.ResetRun();
 
         InventoryManager inventory = InventoryManager.Instance;
@@ -127,22 +215,42 @@ public static class GameSaveSystem
         ItemInventoryManager.Instance?.ResetForNewRun();
     }
 
-    static void Apply(SaveData data)
+    static bool Apply(SaveData data)
     {
         if (data == null)
+            return false;
+
+        try
+        {
+            MapRunState.Restore(data.map);
+
+            InventoryManager inventory = InventoryManager.Instance;
+            if (inventory != null)
+            {
+                InventorySaveData inventoryData = data.inventory;
+                inventory.ReplaceState(
+                    RestoreParts(inventoryData != null ? inventoryData.equipped : null, InventoryManager.BodySlotCount),
+                    RestoreParts(inventoryData != null ? inventoryData.storage : null, InventoryManager.StorageSlotCount),
+                    inventoryData != null ? inventoryData.lockedSlots : null);
+            }
+
+            return true;
+        }
+        catch (Exception exception)
+        {
+            Debug.LogException(exception);
+            return false;
+        }
+    }
+
+    static void OnSuspendSceneLoaded(Scene scene, LoadSceneMode mode)
+    {
+        if (string.IsNullOrEmpty(pendingSuspendLoadScene) || scene.name != pendingSuspendLoadScene)
             return;
 
-        MapRunState.Restore(data.map);
-
-        InventoryManager inventory = InventoryManager.Instance;
-        if (inventory != null)
-        {
-            InventorySaveData inventoryData = data.inventory;
-            inventory.ReplaceState(
-                RestoreParts(inventoryData != null ? inventoryData.equipped : null, InventoryManager.BodySlotCount),
-                RestoreParts(inventoryData != null ? inventoryData.storage : null, InventoryManager.StorageSlotCount),
-                inventoryData != null ? inventoryData.lockedSlots : null);
-        }
+        SceneManager.sceneLoaded -= OnSuspendSceneLoaded;
+        pendingSuspendLoadScene = null;
+        DeleteSuspendSave();
     }
 
     static InventorySaveData CaptureInventory()

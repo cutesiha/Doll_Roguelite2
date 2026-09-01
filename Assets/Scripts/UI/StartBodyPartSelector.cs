@@ -48,10 +48,11 @@ public class StartBodyPartSelector : MonoBehaviour
     [SerializeField] Color panelLineColor = new Color(0.30f, 0.18f, 0.10f, 1f);
     [Tooltip("저장 패널 페이지 삼각형에 마우스를 올렸을 때 색 (원래 색보다 밝게)")]
     [SerializeField] Color roadButtonHoverColor = new Color(0.58f, 0.39f, 0.27f, 1f);
-    [Tooltip("빈 슬롯 클릭 시 저장 패널이 좌우로 흔들리는 폭(px)")]
+    [Tooltip("저장 데이터가 없을 때 불러오기 부위가 좌우로 흔들리는 폭(px)")]
     [SerializeField] float roadPanelShakeDistance = 16f;
-    [Tooltip("빈 슬롯 클릭 시 흔들림 지속 시간(초)")]
+    [Tooltip("저장 데이터가 없을 때 불러오기 부위가 흔들리는 시간(초)")]
     [SerializeField] float roadPanelShakeDuration = 0.28f;
+    [SerializeField] Color loadRejectColor = new Color(0.72f, 0.30f, 0.28f, 0.78f);
     [SerializeField] AudioSource optionVolumeClickSource;
     [SerializeField] AudioSource roadPageClickSource;
     [SerializeField] AudioSource roadEmptySlotClickSource;
@@ -145,7 +146,12 @@ public class StartBodyPartSelector : MonoBehaviour
 
         EnsureOptionPanelVisuals();
         EnsureOptionCloseButton();
-        EnsureRoadPanel();
+        Transform legacyRoadPanel = transform.Find("RoadPanel");
+        if (legacyRoadPanel != null)
+        {
+            roadPanel = legacyRoadPanel.gameObject;
+            roadPanel.SetActive(false);
+        }
         DisablePanelChildAudioSources();
         EnsurePanelAudioSources();
         ApplySavedVolumeControls();
@@ -564,6 +570,8 @@ public class StartBodyPartSelector : MonoBehaviour
     {
         if (action == StartBodyPartChoice.ClickAction.LoadScene)
         {
+            GameSaveSystem.DeleteSuspendSave();
+
             if (startSequenceRoutine == null)
                 startSequenceRoutine = StartCoroutine(StartSequenceRoutine());
 
@@ -595,9 +603,66 @@ public class StartBodyPartSelector : MonoBehaviour
         if (action == StartBodyPartChoice.ClickAction.ShowOptionPanel)
             ShowOptionPanel();
         else if (action == StartBodyPartChoice.ClickAction.ShowRoadPanel)
-            ShowRoadPanel();
+            HandleLoadChoice();
         else if (action == StartBodyPartChoice.ClickAction.ShowQuitPanel)
             ShowQuitPanel();
+    }
+
+    void HandleLoadChoice()
+    {
+        SetChoicesInputEnabled(false);
+
+        if (GameSaveSystem.HasSuspendSave)
+        {
+            PlayPanelAudioSource(roadEmptySlotClickSource, false);
+            ShowLoadConfirmPanel(0);
+            return;
+        }
+
+        PlayPanelAudioSource(roadEmptySlotClickSource, true);
+        RejectLoadChoice();
+    }
+
+    void RejectLoadChoice()
+    {
+        HideConfirmPanel();
+
+        if (rightHandChoice != null)
+        {
+            rightHandChoice.RejectAndReturnHome(
+                loadRejectColor,
+                roadPanelShakeDuration,
+                roadPanelShakeDistance,
+                () => SetChoicesInputEnabled(true));
+        }
+        else
+        {
+            SetChoicesInputEnabled(true);
+        }
+    }
+
+    public bool TryHandleChoiceImmediately(StartBodyPartChoice choice, StartBodyPartChoice.ClickAction action)
+    {
+        if (action != StartBodyPartChoice.ClickAction.ShowRoadPanel || GameSaveSystem.HasSuspendSave)
+            return false;
+
+        SetChoicesInputEnabled(false);
+        PlayPanelAudioSource(roadEmptySlotClickSource, true);
+
+        if (choice != null)
+        {
+            choice.RejectInPlace(
+                loadRejectColor,
+                roadPanelShakeDuration,
+                roadPanelShakeDistance,
+                () => SetChoicesInputEnabled(true));
+        }
+        else
+        {
+            SetChoicesInputEnabled(true);
+        }
+
+        return true;
     }
 
     System.Collections.IEnumerator StartSequenceRoutine()
@@ -1232,10 +1297,9 @@ public class StartBodyPartSelector : MonoBehaviour
 
         button.transition = Selectable.Transition.ColorTint;
         button.targetGraphic = image;
-        button.interactable = true;
+        button.interactable = false;
         button.enabled = true;
         button.onClick.RemoveAllListeners();
-        button.onClick.AddListener(ToggleRoadPage);
         ApplyRoadButtonTint(button);
         ConfigureRoadButtonHoverOverlay(image, button);
         UpdateRoadPageButtonVisual();
@@ -1283,7 +1347,9 @@ public class StartBodyPartSelector : MonoBehaviour
 
     void ConfigureRoadText(Transform parent)
     {
-        ConfigureRoadLabelText(parent, "RoadTitleText", "저장 <<", new Rect(36f, 50f, 75f, 32f), 34f);
+        ConfigureRoadLabelText(parent, "RoadTitleText", "불러오기 <<", new Rect(36f, 50f, 100f, 32f), 34f);
+        TextMeshProUGUI title = EnsureTMPText(parent, "RoadTitleText");
+        title.text = "불러오기 <<";
     }
 
     void ConfigureRoadLabelText(Transform parent, string textName, string textValue, Rect panelPixelRect, float fontSize)
@@ -1318,7 +1384,16 @@ public class StartBodyPartSelector : MonoBehaviour
             string rowName = "RoadSaveSlot" + (i + 1);
             RemoveChildIfExists(roadPanel.transform, rowName + "Left");
             RemoveChildIfExists(roadPanel.transform, rowName + "Right");
-            EnsureRoadSlotButton(rowName, i, new Rect(36f, rowTop[i], 330f, rowHeight));
+            if (i == 0)
+            {
+                EnsureRoadSlotButton(rowName, i, new Rect(36f, rowTop[i], 330f, rowHeight));
+            }
+            else
+            {
+                Transform unusedRow = roadPanel.transform.Find(rowName);
+                if (unusedRow != null)
+                    unusedRow.gameObject.SetActive(false);
+            }
         }
     }
 
@@ -1329,14 +1404,14 @@ public class StartBodyPartSelector : MonoBehaviour
 
         float[] rowTop = { 97f, 120f, 144f, 167f };
         float[] rowBottom = { 120f, 144f, 167f, 190f };
+        GameSaveSystem.SlotInfo info = GameSaveSystem.GetSuspendInfo();
         for (int i = 0; i < rowTop.Length; i++)
         {
             float rowHeight = rowBottom[i] - rowTop[i];
-            GameSaveSystem.SlotInfo info = GameSaveSystem.GetSlotInfo(i);
 
             TextMeshProUGUI nameText = EnsureTMPText(roadPanel.transform, "RoadSaveSlotNameText" + (i + 1));
             nameText.font = UIThinDungFont.Get();
-            nameText.text = info.exists ? info.saveName : "";
+            nameText.text = i == 0 && info.exists ? "이어하기" : "";
             nameText.fontSize = 18f;
             nameText.alignment = TextAlignmentOptions.Center;
             nameText.color = Color.black;
@@ -1345,12 +1420,17 @@ public class StartBodyPartSelector : MonoBehaviour
 
             TextMeshProUGUI dateText = EnsureTMPText(roadPanel.transform, "RoadSaveSlotDateText" + (i + 1));
             dateText.font = UIThinDungFont.Get();
-            dateText.text = info.exists ? info.savedAt + " 저장됨" : "저장된 파일이 없습니다";
+            dateText.text = i == 0
+                ? (info.exists ? info.savedAt + " 저장됨" : "저장된 파일이 없습니다")
+                : "";
             dateText.fontSize = 17f;
             dateText.alignment = TextAlignmentOptions.Center;
             dateText.color = Color.black;
             dateText.raycastTarget = false;
             ApplyPanelPixelRect(dateText.rectTransform, roadPanel.transform, new Rect(111f, rowTop[i], 255f, rowHeight));
+
+            nameText.gameObject.SetActive(i == 0);
+            dateText.gameObject.SetActive(i == 0);
         }
     }
 
@@ -1398,7 +1478,7 @@ public class StartBodyPartSelector : MonoBehaviour
 
     void HandleRoadSlotClicked(int rowIndex)
     {
-        if (GameSaveSystem.HasSave(rowIndex))
+        if (GameSaveSystem.HasSuspendSave)
         {
             PlayPanelAudioSource(roadEmptySlotClickSource, false);
             ShowLoadConfirmPanel(rowIndex);
@@ -1451,14 +1531,15 @@ public class StartBodyPartSelector : MonoBehaviour
     void ShowLoadConfirmPanel(int rowIndex)
     {
         pendingLoadSlot = rowIndex;
-        ShowConfirmPanel("불러오시겠습니까?", ConfirmLoadSlot, CloseQuitPanel);
+        ShowConfirmPanel("저장한 데이터를 불러오시겠습니까?", ConfirmLoadSlot, CloseLoadConfirmPanel);
     }
 
     void ConfirmLoadSlot()
     {
         int slot = pendingLoadSlot;
         pendingLoadSlot = -1;
-        GameSaveSystem.LoadSlotAndEnter(slot);
+        if (!GameSaveSystem.LoadSuspendAndEnter())
+            RejectLoadChoice();
     }
 
     void ShowRoadEmptySlotMessage()
@@ -2298,7 +2379,7 @@ public class StartBodyPartSelector : MonoBehaviour
         }
     }
 
-    public void CloseQuitPanel()
+    void HideConfirmPanel()
     {
         pendingLoadSlot = -1;
 
@@ -2314,6 +2395,21 @@ public class StartBodyPartSelector : MonoBehaviour
 
             quitPanel.SetActive(false);
         }
+    }
+
+    void CloseLoadConfirmPanel()
+    {
+        HideConfirmPanel();
+
+        if (rightHandChoice != null)
+            rightHandChoice.ReturnHome(() => SetChoicesInputEnabled(true));
+        else
+            SetChoicesInputEnabled(true);
+    }
+
+    public void CloseQuitPanel()
+    {
+        HideConfirmPanel();
 
         if (rightLegChoice != null)
             rightLegChoice.ReturnHome();
