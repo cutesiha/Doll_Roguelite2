@@ -80,9 +80,6 @@ public class StartBodyPartChoice : MonoBehaviour, IPointerEnterHandler, IPointer
         if (!configured || rectTransform == null || selected || isMoving)
             return;
 
-        if (owner != null && owner.TryHandleChoiceImmediately(this, action))
-            return;
-
         selected = true;
         if (graphic != null)
             graphic.color = VisibleColor(normalColor);
@@ -121,36 +118,6 @@ public class StartBodyPartChoice : MonoBehaviour, IPointerEnterHandler, IPointer
 
         isMoving = true;
         moveRoutine = StartCoroutine(ReturnRoutine(onComplete));
-    }
-
-    public void RejectAndReturnHome(Color rejectColor, float shakeDuration, float shakeDistance, System.Action onComplete)
-    {
-        if (moveRoutine != null)
-            StopCoroutine(moveRoutine);
-
-        if (rectTransform == null)
-        {
-            ReturnHome(onComplete);
-            return;
-        }
-
-        isMoving = true;
-        moveRoutine = StartCoroutine(RejectRoutine(rejectColor, shakeDuration, shakeDistance, true, onComplete));
-    }
-
-    public void RejectInPlace(Color rejectColor, float shakeDuration, float shakeDistance, System.Action onComplete)
-    {
-        if (moveRoutine != null)
-            StopCoroutine(moveRoutine);
-
-        if (rectTransform == null)
-        {
-            onComplete?.Invoke();
-            return;
-        }
-
-        isMoving = true;
-        moveRoutine = StartCoroutine(RejectRoutine(rejectColor, shakeDuration, shakeDistance, false, onComplete));
     }
 
     public void AttachToBody(System.Action onComplete)
@@ -233,45 +200,6 @@ public class StartBodyPartChoice : MonoBehaviour, IPointerEnterHandler, IPointer
         moveRoutine = null;
         isMoving = false;
         onComplete?.Invoke();
-    }
-
-    IEnumerator RejectRoutine(Color rejectColor, float duration, float distance, bool returnHome, System.Action onComplete)
-    {
-        Vector2 basePosition = rectTransform.anchoredPosition;
-        Color baseColor = VisibleColor(normalColor);
-        float elapsed = 0f;
-        duration = Mathf.Max(0.05f, duration);
-
-        while (elapsed < duration)
-        {
-            elapsed += Time.unscaledDeltaTime;
-            float t = Mathf.Clamp01(elapsed / duration);
-            float damp = 1f - t;
-            float offset = Mathf.Sin(t * Mathf.PI * 8f) * distance * damp;
-            float flash = Mathf.Sin(t * Mathf.PI);
-            rectTransform.anchoredPosition = basePosition + Vector2.right * offset;
-
-            if (graphic != null)
-                graphic.color = Color.Lerp(baseColor, rejectColor, flash);
-
-            yield return null;
-        }
-
-        rectTransform.anchoredPosition = basePosition;
-        if (graphic != null)
-            graphic.color = baseColor;
-
-        moveRoutine = null;
-        isMoving = false;
-        if (returnHome)
-        {
-            ReturnHome(onComplete);
-        }
-        else
-        {
-            selected = false;
-            onComplete?.Invoke();
-        }
     }
 
     IEnumerator MoveSegment(Vector2 start, Vector2 destination, float duration, System.Action trigger = null, float triggerT = 1f)

@@ -220,14 +220,14 @@ void Build()
         string[] labels =
         {
             "\uC124\uC815",
-            "저장 후 나가기",
+            "\uC800\uC7A5",
             "\uBA54\uC778\uC73C\uB85C",
             "\uB098\uAC00\uAE30"
         };
         UnityAction[] actions =
         {
             ShowSettingsPanel,
-            ShowSaveAndExitConfirm,
+            ShowSavePanel,
             ShowMainConfirm,
             ShowExitConfirm
         };
@@ -236,8 +236,6 @@ void Build()
         {
             Button button = GetOrCreateSpriteButton(menuPanel.transform, "RunMenuButton_" + i, new Vector2(0f, 114f - i * 76f), new Vector2(560f, 68f), labels[i], 42f);
             button.onClick.AddListener(actions[i]);
-            if (i == 1)
-                button.interactable = GameSaveSystem.CanUseSuspendSaveThisRun;
         }
 
         ConfigureMenuCloseButton();
@@ -679,26 +677,6 @@ void Build()
         savePanel.SetActive(true);
         savePanel.transform.SetAsLastSibling();
         RefreshPauseLock();
-    }
-
-    void ShowSaveAndExitConfirm()
-    {
-        if (!GameSaveSystem.CanUseSuspendSaveThisRun)
-            return;
-
-        ShowConfirm("저장 후 나가시겠습니까?", SaveSuspendAndQuit);
-    }
-
-    void SaveSuspendAndQuit()
-    {
-        if (!GameSaveSystem.SaveSuspend())
-        {
-            Debug.LogError("[RunPauseMenuUI] Suspend Save를 완료하지 못해 게임을 종료하지 않았습니다.");
-            CloseConfirm();
-            return;
-        }
-
-        QuitGame();
     }
 
     void AskSave(int slot)

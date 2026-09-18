@@ -14,7 +14,6 @@ public class TutorialOpeningCutscene : MonoBehaviour
     [SerializeField, Min(0.1f)] float fadeInDuration = 1.8f;
     [SerializeField, Min(0.1f)] float pageTurnDuration = 0.38f;
     [SerializeField, Min(0.1f)] float eyelidDuration = 0.62f;
-    [SerializeField, Min(0.1f)] float mainGameFadeOutDuration = 0.30f;
 
     Canvas cutsceneCanvas;
     GameObject blackBase;
@@ -38,7 +37,6 @@ public class TutorialOpeningCutscene : MonoBehaviour
     bool isBusy;
     bool completed;
     bool loadingRoom;
-    bool finishOnBlack;
     string roomSceneName = "RoomScene";
 
     static Sprite circleSprite;
@@ -60,10 +58,9 @@ public class TutorialOpeningCutscene : MonoBehaviour
         }
     }
 
-    public IEnumerator Play(string targetRoomScene, bool keepBlackForMainGame = false)
+    public IEnumerator Play(string targetRoomScene)
     {
         roomSceneName = string.IsNullOrWhiteSpace(targetRoomScene) ? "RoomScene" : targetRoomScene;
-        finishOnBlack = keepBlackForMainGame;
         if (!HasAllPages)
         {
             Debug.LogWarning("Tutorial opening cutscene was skipped because one or more page sprites are missing.");
@@ -394,13 +391,6 @@ public class TutorialOpeningCutscene : MonoBehaviour
             return;
 
         Time.timeScale = 1f;
-
-        if (finishOnBlack)
-        {
-            StartCoroutine(FadeToBlackAndComplete());
-            return;
-        }
-
         completed = true;
 
         if (cutsceneCanvas != null)
@@ -414,47 +404,8 @@ public class TutorialOpeningCutscene : MonoBehaviour
 
         if (pageIndex < 4)
             StartCoroutine(TurnPage());
-        else if (finishOnBlack)
-            StartCoroutine(FadeToBlackAndComplete());
         else
             StartCoroutine(CloseAndOpenEyes());
-    }
-
-    IEnumerator FadeToBlackAndComplete()
-    {
-        if (completed || loadingRoom)
-            yield break;
-
-        isBusy = true;
-        if (clickCatcher != null)
-            clickCatcher.interactable = false;
-        if (skipRoot != null)
-            skipRoot.SetActive(false);
-        if (continueIndicator != null)
-            continueIndicator.gameObject.SetActive(false);
-        if (confirmRoot != null)
-            confirmRoot.SetActive(false);
-        if (blackBase != null)
-        {
-            blackBase.SetActive(true);
-            blackBase.transform.SetAsFirstSibling();
-        }
-
-        float startAlpha = pageFader != null ? pageFader.alpha : 1f;
-        float elapsed = 0f;
-        float duration = Mathf.Max(0.1f, mainGameFadeOutDuration);
-        while (elapsed < duration)
-        {
-            elapsed += Time.unscaledDeltaTime;
-            if (pageFader != null)
-                pageFader.alpha = Mathf.Lerp(startAlpha, 0f, EaseInOut(Mathf.Clamp01(elapsed / duration)));
-            yield return null;
-        }
-
-        if (pageFader != null)
-            pageFader.alpha = 0f;
-        completed = true;
-        isBusy = false;
     }
 
     static bool WasAdvancePressed()
